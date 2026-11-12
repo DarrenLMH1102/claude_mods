@@ -1,0 +1,14 @@
+{
+  "name": "claude_mods",
+  "owner": {
+    "name": "DarrenLMH1102"
+  },
+  "description": "Claude Code mods by DarrenLMH1102.",
+  "plugins": [
+    {
+      "name": "pokemon-agents",
+      "source": "./plugins/pokemon-agents",
+      "description": "A /pokemon side pane where the main agent and every subagent is an animated pixel-art Pokémon, with the tool it is using under it."
+    }
+  ]
+}

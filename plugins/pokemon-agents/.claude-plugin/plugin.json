@@ -2,5 +2,8 @@
   "name": "pokemon-agents",
   "version": "0.1.0",
   "description": "A /pokemon side pane where the main agent and every subagent is an animated pixel-art Pokémon, with the tool it is using under it.",
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "author": {
+    "name": "DarrenLMH1102"
+  }
 }
