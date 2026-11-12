@@ -9,6 +9,11 @@
       "name": "pokemon-agents",
       "source": "./plugins/pokemon-agents",
       "description": "A /pokemon side pane where the main agent and every subagent is an animated pixel-art Pokémon, with the tool it is using under it."
+    },
+    {
+      "name": "campaign-panel",
+      "source": "./plugins/campaign-panel",
+      "description": "A pane with the current phase, line budget, test count, criteria and the last check.sh result of a Plan.md campaign."
     }
   ]
 }
