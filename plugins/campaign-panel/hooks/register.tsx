@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 
-import type { CheckRun, Criterion, PhaseTask, RateWindow, RunningCommand, SessionInfo, Snapshot } from '../types'
+import type { CheckRun, Criterion, PhaseTask, RateWindow, RunningCommand, SessionReading, Snapshot } from '../types'
 
 const PANE = 'campaign'
 const TITLE = 'Campaign'
@@ -79,7 +79,8 @@ function readCriteria(tasksText: string, phase: string): Criterion[] | null {
 // A task counts as done when a commit on the branch names it ("T8.1: ..."); not T8.10 for T8.1.
 function readTasks(plan: string, phase: string, commitSubjects: string): PhaseTask[] {
   const rows = plan.matchAll(new RegExp(`^\\| (T${phase}\\.\\d+) \\| ([^|]*)\\|`, 'gm'))
-  return [...rows].map(([, id, task]) => ({
+  // Both groups are part of the pattern, so a match always has them.
+  return [...rows].map(([, id = '', task = '']) => ({
     id,
     task: task.trim(),
     isDone: new RegExp(`\\b${id.replace('.', '\\.')}(?!\\d)`).test(commitSubjects),
@@ -130,7 +131,7 @@ async function takeSnapshot($: EngineInterface): Promise<Snapshot> {
     lastCommit,
     changedFiles: status.split('\n').filter(Boolean).length,
     phase,
-    phaseContent: row ? row[1].trim() : '',
+    phaseContent: row?.[1]?.trim() ?? '',
     budget: row ? Number(row[2]) : null,
     plannedTests: row ? Number(row[3]) : null,
     linesAdded: phase && base ? await linesAdded($, root, base) : null,
@@ -159,7 +160,7 @@ async function refreshSession($: EngineInterface) {
     percentUsed: limit.percentUsed,
     resetsAt: limit.resetsAt ?? null,
   }))
-  const info: SessionInfo = {
+  const info: SessionReading = {
     model,
     contextTokens: usage.context.tokens ?? null,
     contextWindow: usage.context.window,
@@ -299,7 +300,7 @@ export const register: Register = on => {
     const meter = (used: number, total: number, colorTotal = total) => (
       <Text color={shareColor(used, colorTotal)}>{bar(used, total, barWidth)}</Text>
     )
-    const section = (title: string, body: unknown) => (
+    const section = (title: string, body: RenderChildren) => (
       <Box flexDirection="column" borderStyle="round" borderColor="subtle" paddingX={1}>
         <Text bold color="claude" wrap="truncate-end">
           {title}

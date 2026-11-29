@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import type { TestBody } from 'claude-code/testing'
 
 const PANE = {
   plugin: 'campaign-panel',
@@ -46,7 +47,7 @@ function git(argv: readonly string[]) {
   return ''
 }
 
-function stubRepo(on: Parameters<Parameters<typeof test>[1]>[1], files = FILES) {
+function stubRepo(on: Parameters<TestBody>[1], files = FILES) {
   on('command.register', () => ({ value: { command: 'campaign' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('clock.now', () => ({ value: NOW }))
@@ -65,18 +66,25 @@ function stubRepo(on: Parameters<Parameters<typeof test>[1]>[1], files = FILES) 
     },
   }))
   on('fs.exists', (_, e) => ({ value: e.path in files }))
-  on('fs.read', (_, e) => ({ value: files[e.path] }))
+  on('fs.read', (_, e) => ({ value: files[e.path] ?? '' }))
   on('process.run', (_, e) => ({
     value: {
       exitCode: 0,
       stdout: e.argv[0] === 'git' ? git(e.argv) : 'def test_a\ndef test_b\n',
       stderr: '',
+      isStdoutTruncated: false,
+      isStderrTruncated: false,
     },
   }))
 }
 
-const openPane = ($: Parameters<Parameters<typeof test>[1]>[0]) =>
-  $.command.run({ command: 'campaign', args: '', origin: { kind: 'composer' } })
+const openPane = ($: Parameters<TestBody>[0]) =>
+  $.command.run({
+    command: 'campaign',
+    args: '',
+    origin: { kind: 'composer' },
+    presentation: { isFullscreen: true, columns: 160 },
+  })
 
 test('the session section shows model, context, both usage windows and cost', async ($, on) => {
   stubRepo(on)

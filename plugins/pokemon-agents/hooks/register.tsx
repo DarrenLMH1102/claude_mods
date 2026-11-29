@@ -20,7 +20,7 @@ const SPARKLE_SPOTS = [
   [3, 9],
   [6, 0],
   [8, 9],
-]
+] as const
 const TARGET_FIELDS = [
   'command',
   'file_path',
@@ -204,7 +204,7 @@ function speciesFor(type: string, id: string): Species {
   if (/^(general-purpose|claude|fork)$/.test(type)) return 'charmander'
   if (/review|verif|skeptic|lint|audit/i.test(type)) return 'psyduck'
 
-  return OTHER_SPECIES[hash(id) % OTHER_SPECIES.length]
+  return OTHER_SPECIES[hash(id) % OTHER_SPECIES.length] ?? 'eevee'
 }
 
 function shorten(text: string): string {
@@ -278,13 +278,15 @@ function paint(
   sprite.rows.forEach((row, y) => {
     row.split('').forEach((code, x) => {
       const key = code === 'o' && isBlink ? sprite.body : code
-      grid[y + offset][x] = key === '.' ? null : sprite.palette[key]
+      const line = grid[y + offset]
+      if (line) line[x] = key === '.' ? null : (sprite.palette[key] ?? null)
     })
   })
   if (sparkleStep !== null) {
     SPARKLE_SPOTS.forEach(([y, x], index) => {
-      if ((index + sparkleStep) % 2 === 0 && grid[y][x] === null) {
-        grid[y][x] = SPARKLE
+      const line = grid[y]
+      if ((index + sparkleStep) % 2 === 0 && line?.[x] === null) {
+        line[x] = SPARKLE
       }
     })
   }
@@ -299,8 +301,8 @@ function toRuns(grid: Pixel[][]): Run[][] {
   for (let y = 0; y < grid.length; y += 2) {
     const runs: Run[] = []
     for (let x = 0; x < SPRITE_SIZE; x++) {
-      const top = grid[y][x]
-      const bottom = grid[y + 1][x]
+      const top = grid[y]?.[x]
+      const bottom = grid[y + 1]?.[x]
       let cell: Run = { text: ' ' }
       if (top && bottom) cell = { text: '▀', fg: top, bg: bottom }
       else if (top) cell = { text: '▀', fg: top }

@@ -1,6 +1,6 @@
 {
   "name": "campaign-panel",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A pane with the current phase, line budget, test count, criteria and the last check.sh result of a Plan.md campaign",
   "types": "./types/index.d.ts",
   "author": {

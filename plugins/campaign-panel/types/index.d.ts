@@ -24,7 +24,8 @@ export type CheckRun = { summary: string; isOk: boolean; at: string }
 
 export type RateWindow = { kind: string; percentUsed: number; resetsAt: string | null }
 
-export type SessionInfo = {
+// Not `SessionInfo`: inside the `claude-code` block below, that name is the engine's own type.
+export type SessionReading = {
   model: string
   contextTokens: number | null
   contextWindow: number
@@ -41,7 +42,7 @@ declare module 'claude-code' {
     'campaign-panel': {
       snapshot: Shaped<Snapshot | null>
       check: Shaped<CheckRun | null>
-      session: Shaped<SessionInfo | null>
+      session: Shaped<SessionReading | null>
       running: Shaped<RunningCommand[]>
     }
   }
