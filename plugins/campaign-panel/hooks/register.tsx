@@ -1,7 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 
-import type { CheckRun, Criterion, PhaseTask, RateWindow, RunningCommand, SessionReading, Snapshot } from '../types'
+import type { CheckRun, RateWindow, RunningCommand, SessionReading, Snapshot } from '../types'
+import { bar, clockTime, codeLines, elapsed, readCriteria, readTasks, resetText, shareColor, tokens } from './format'
 
 const PANE = 'campaign'
 const TITLE = 'Campaign'
@@ -16,24 +17,13 @@ const CHANGING_TOOLS = ['Bash', 'Edit', 'Write', 'NotebookEdit']
 const CHECK_OK = /check\.sh: ok \(([^)]*)\)/
 const SESSION_EVERY_MS = 5000
 const LIMIT_NAMES: Record<string, string> = { five_hour: '5-hour', seven_day: 'Weekly' }
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 let pendingRefresh: { cancel: () => void } | undefined
 let sessionTimer: { cancel: () => void } | undefined
 
-const clockTime = (date = new Date()) => date.toTimeString().slice(0, 5)
-
 async function git($: EngineInterface, root: string, args: string[]) {
   const ran = await $.process.run(['git', ...args], { cwd: root })
   return ran.exitCode === 0 ? ran.stdout.trim() : ''
-}
-
-// Same rule as check.sh: lines that are neither blank nor comment-only.
-function codeLines(text: string) {
-  return text.split('\n').filter(line => {
-    const stripped = line.trim()
-    return stripped !== '' && !stripped.startsWith('#')
-  }).length
 }
 
 async function sumCodeLines(files: string[], readFile: (file: string) => Promise<string>) {
@@ -68,23 +58,6 @@ async function countTests($: EngineInterface, root: string) {
     cwd: root,
   })
   return ran.stdout.split('\n').filter(Boolean).length
-}
-
-function readCriteria(tasksText: string, phase: string): Criterion[] | null {
-  const criteria = JSON.parse(tasksText)[`phase_${phase}`]
-  if (!Array.isArray(criteria)) return null
-  return criteria.map(entry => ({ id: String(entry.id), isPassed: entry.passed === true }))
-}
-
-// A task counts as done when a commit on the branch names it ("T8.1: ..."); not T8.10 for T8.1.
-function readTasks(plan: string, phase: string, commitSubjects: string): PhaseTask[] {
-  const rows = plan.matchAll(new RegExp(`^\\| (T${phase}\\.\\d+) \\| ([^|]*)\\|`, 'gm'))
-  // Both groups are part of the pattern, so a match always has them.
-  return [...rows].map(([, id = '', task = '']) => ({
-    id,
-    task: task.trim(),
-    isDone: new RegExp(`\\b${id.replace('.', '\\.')}(?!\\d)`).test(commitSubjects),
-  }))
 }
 
 const emptySnapshot = (): Snapshot => ({
@@ -177,36 +150,6 @@ function scheduleRefresh($: EngineInterface) {
   pendingRefresh?.cancel()
   // A failed timed refresh is dropped: the next tool call or tick tries again.
   pendingRefresh = $.clock.after(800, () => void refresh($).catch(() => undefined))
-}
-
-function bar(used: number, total: number, width: number) {
-  const filled = Math.min(width, Math.round((Math.max(0, used) / Math.max(1, total)) * width))
-  return '█'.repeat(filled) + '░'.repeat(width - filled)
-}
-
-function shareColor(used: number, total: number) {
-  if (used > total) return 'error'
-  return used > 0.8 * total ? 'warning' : 'success'
-}
-
-function tokens(count: number) {
-  return count >= 1_000_000 ? `${(count / 1_000_000).toFixed(1)}M` : `${Math.round(count / 1000)}k`
-}
-
-function resetText(resetsAt: string | null, now: number) {
-  if (!resetsAt) return ''
-  const at = new Date(resetsAt)
-  if (Number.isNaN(at.getTime())) return ''
-  const isToday = at.getTime() - now < 24 * 3600 * 1000
-  return `resets ${isToday ? '' : `${WEEKDAYS[at.getDay()]} `}${clockTime(at)}`
-}
-
-function elapsed(startedAt: number, now: number) {
-  const seconds = Math.max(0, Math.round((now - startedAt) / 1000))
-  const minutes = Math.floor(seconds / 60)
-  return minutes >= 60
-    ? `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')}`
-    : `${minutes}:${String(seconds % 60).padStart(2, '0')}`
 }
 
 export const register: Register = on => {
