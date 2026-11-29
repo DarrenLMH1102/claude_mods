@@ -2,7 +2,7 @@
 import type { Prefs, SectionId } from '../types'
 import { LAYOUTS, THEME_NAMES } from './themes'
 
-const SECTIONS: SectionId[] = ['session', 'running', 'campaign', 'tasks']
+const SECTIONS: SectionId[] = ['session', 'running', 'campaign', 'tasks', 'tips']
 
 // A saved value may come from another version: keep only what is recognised.
 export function readPrefs(saved: unknown): Prefs {

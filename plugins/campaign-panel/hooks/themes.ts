@@ -17,7 +17,7 @@ export type Theme = {
   isCompactFramed: boolean
   meter: { filled: string; empty: string }
   heading: (title: string) => string
-  names: { session: string; running: string; tasks: string; criteria: string; repository: string }
+  names: { session: string; running: string; tasks: string; criteria: string; repository: string; tips: string }
   campaignTitle: (phase: string | null, content: string) => string
   context: { label: string; short: string; isRemaining: boolean }
   cost: { label: string; prefix: string }
@@ -29,7 +29,7 @@ const PLAIN = {
   isCompactFramed: false,
   meter: { filled: '▰', empty: '▱' },
   heading: (title: string) => title,
-  names: { session: 'Session', running: 'Running', tasks: 'Tasks', criteria: 'Criteria', repository: 'Repository' },
+  names: { session: 'Session', running: 'Running', tasks: 'Tasks', criteria: 'Criteria', repository: 'Repository', tips: 'Tips' },
   campaignTitle: (phase: string | null, content: string) =>
     phase ? `Phase ${phase}${content ? ` · ${content}` : ''}` : 'Campaign',
   context: { label: 'Context', short: 'ctx', isRemaining: false },
@@ -48,7 +48,7 @@ function palette(accent: string, ok: string, warn: string, bad: string, info: st
       bad,
       info,
       border,
-      sections: { session: accent, running: info, campaign: ok, tasks: warn },
+      sections: { session: accent, running: info, campaign: ok, tasks: warn, tips: accent },
     },
   }
 }
@@ -64,7 +64,7 @@ export const THEMES: Record<ThemeName, Theme> = {
       bad: 'error',
       info: 'suggestion',
       border: 'subtle',
-      sections: { session: 'claude', running: 'suggestion', campaign: 'success', tasks: 'warning' },
+      sections: { session: 'claude', running: 'suggestion', campaign: 'success', tasks: 'warning', tips: 'claude' },
     },
   },
   'tokyo-night': palette('#7aa2f7', '#9ece6a', '#e0af68', '#f7768e', '#7dcfff', '#565f89'),
@@ -81,7 +81,7 @@ export const THEMES: Record<ThemeName, Theme> = {
       bad: '#9c2a1c',
       info: '#235a8c',
       border: '#a8531c',
-      sections: { session: '#235a8c', running: '#235a8c', campaign: '#235a8c', tasks: '#235a8c' },
+      sections: { session: '#235a8c', running: '#235a8c', campaign: '#235a8c', tasks: '#235a8c', tips: '#235a8c' },
       text: '#4a2511',
       muted: '#6b4423',
       background: '#f2d9a0',
@@ -89,7 +89,7 @@ export const THEMES: Record<ThemeName, Theme> = {
     border: 'double',
     isCompactFramed: true,
     heading: title => `═╡ ${title} ╞═`,
-    names: { session: 'Farmer', running: 'Chores', tasks: 'Quest Log', criteria: 'Hearts', repository: 'Farm' },
+    names: { session: 'Farmer', running: 'Chores', tasks: 'Quest Log', criteria: 'Hearts', repository: 'Farm', tips: 'Tips' },
     campaignTitle: (phase, content) =>
       phase ? `Season: Phase ${phase}${content ? ` · ${content}` : ''}` : 'Season',
     context: { label: 'Energy', short: 'energy', isRemaining: true },

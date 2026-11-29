@@ -17,6 +17,8 @@ export type Snapshot = {
   allowedTests: number | null
   criteria: Criterion[] | null
   tasks: PhaseTask[]
+  hasCheckScript: boolean
+  hasClaudeMd: boolean
   refreshedAt: string
   error: string | null
 }
@@ -44,7 +46,7 @@ export type ThemeName = 'auto' | 'tokyo-night' | 'catppuccin' | 'pokemon' | 'sta
 
 export type Layout = 'compact' | 'boxed'
 
-export type SectionId = 'session' | 'running' | 'campaign' | 'tasks'
+export type SectionId = 'session' | 'running' | 'campaign' | 'tasks' | 'tips'
 
 export type Prefs = { theme: ThemeName; layout: Layout; collapsed: SectionId[] }
 

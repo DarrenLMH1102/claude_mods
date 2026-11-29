@@ -365,3 +365,34 @@ test('trend lines appear from two turns and keep the last 30', async ($, on) => 
   expect((await ui.find({ type: 'Text', text: /^Trend/ }))?.text).toBe(`Trend     ${'█'.repeat(30)} ctx`)
   await ui.unmount()
 })
+
+test('tips follow the readings: high context and the next task, four at most', async ($, on) => {
+  stubRepo(on, { ...FILES, '/repo/check.sh': '' }, BOXED, true, () => usage(90))
+  await openPane($)
+  const shown = await texts($)
+
+  for (const value of ['/compact · context is 90% full', '! ./check.sh', '/code-review', 'do T8.1, with T8.1 in the commit message']) {
+    expect(shown).toContain(value)
+  }
+  expect(shown).not.toContain('/context')
+})
+
+test('a failed check.sh run puts fixing it in the tips', async ($, on) => {
+  stubRepo(on)
+  on('tool.call', () => ({ result: { stdout: 'check.sh: 2 tests failed', stderr: '', interrupted: false } }))
+  await openPane($)
+  await $.tool.call({ tool: 'Bash', command: './check.sh' })
+
+  expect(await texts($)).toContain('fix the check.sh failure')
+})
+
+test('outside git the tips fall back to general ones, and the section can be hidden', async ($, on) => {
+  stubRepo(on, {}, BOXED, false)
+  await openPane($)
+  const ui = await $.ui.mount(PANE)
+
+  expect(await ui.find({ type: 'Text', text: /^\/rewind/ })).toBeDefined()
+  await ui.press({ key: 'tips' })
+  expect(await ui.find({ type: 'Text', text: /^\/rewind/ })).toBeUndefined()
+  await ui.unmount()
+})

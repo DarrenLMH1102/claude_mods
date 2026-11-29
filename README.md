@@ -15,7 +15,8 @@ A collection of mods for [Claude Code](https://claude.com/claude-code). Each mod
 | `/campaign theme [name]` | Pick `auto` (follows `/theme`), `tokyo-night`, `catppuccin`, `pokemon` or `stardew`; with no name, the next one |
 | `/campaign layout [compact\|boxed]` | Pick a layout; with no name, the other one |
 
-- With the pane focused, `1` to `4` hide or show a section and `r` refreshes. Theme, layout and hidden sections are remembered.
+- With the pane focused, `1` to `5` hide or show a section and `r` refreshes. Theme, layout and hidden sections are remembered.
+- The Tips section suggests up to four things to type at the prompt, such as `/compact` when context passes 80%, `/code-review` when files have changed, or the next open task. It only shows them; you run them.
 - A pop-up appears when `check.sh` fails, and when added lines, context, 5-hour usage or weekly usage pass 80%.
 - The status line keeps the phase, last check and task count in view while the pane is closed.
 - Context and cost trend lines cover the current session, one reading per turn.

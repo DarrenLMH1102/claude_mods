@@ -4,6 +4,7 @@ import type { ElementTable, RenderChildren } from 'claude-code'
 import type { CheckRun, Prefs, Reading, RunningCommand, SectionId, SessionReading, Snapshot } from '../types'
 import { bar, elapsed, resetText, shareTone, sparkline, tokens } from './format'
 import type { Theme, Tone } from './themes'
+import { pickTips } from './tips'
 
 const LIMIT_NAMES: Record<string, string> = { five_hour: '5-hour', seven_day: 'Weekly' }
 // Below this many columns the compact layout stacks its two meters.
@@ -306,6 +307,20 @@ export function view(
       {section('tasks', '4', `${names.tasks} ${done} / ${state.tasks.length} done`, tasksBody(state))}
     </Box>
   )
+  // Each tip wraps, so a long request can be read in full.
+  const tipsBody = (
+    <Box flexDirection="column">
+      {pickTips(state, check, session).map(tip => (
+        <Text {...ink} wrap="wrap">
+          <Text bold color={colors.accent}>
+            {tip.run}
+          </Text>
+          <Text {...faint}>{` · ${tip.why}`}</Text>
+        </Text>
+      ))}
+    </Box>
+  )
+  const tipsPart = section('tips', '5', names.tips, tipsBody)
   const footer = (
     <Box flexDirection="row" columnGap={1}>
       <Button key="refresh" plain hotkey="r" onPress={() => actions.refresh()}>
@@ -326,6 +341,7 @@ export function view(
       {sessionPart}
       {runningPart}
       {campaignParts}
+      {tipsPart}
       {footer}
     </Box>
   )

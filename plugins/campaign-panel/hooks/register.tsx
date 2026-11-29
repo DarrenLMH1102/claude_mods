@@ -12,7 +12,7 @@ const PANE = 'campaign'
 const TITLE = 'Campaign'
 // Change a tag when its value's fields change: it declines what an earlier
 // version stored, which outlives a reload.
-const snapshot = atom({ plugin: 'campaign-panel', key: 'snapshot' } as const, null, { shape: 'snapshot-3' })
+const snapshot = atom({ plugin: 'campaign-panel', key: 'snapshot' } as const, null, { shape: 'snapshot-4' })
 const lastCheck = atom({ plugin: 'campaign-panel', key: 'check' } as const, null, { shape: 'check-1' })
 const sessionInfo = atom({ plugin: 'campaign-panel', key: 'session' } as const, null, { shape: 'session-1' })
 const running = atom({ plugin: 'campaign-panel', key: 'running' } as const, [], { shape: 'running-1' })
@@ -85,6 +85,8 @@ const emptySnapshot = (): Snapshot => ({
   allowedTests: null,
   criteria: null,
   tasks: [],
+  hasCheckScript: false,
+  hasClaudeMd: false,
   refreshedAt: clockTime(),
   error: null,
 })
@@ -98,9 +100,15 @@ async function takeSnapshot($: EngineInterface): Promise<Snapshot> {
     git($, root, ['log', '-1', '--oneline']),
     git($, root, ['status', '--porcelain']),
   ])
+  const [hasCheckScript, hasClaudeMd] = await Promise.all([
+    $.fs.exists(`${root}/check.sh`),
+    $.fs.exists(`${root}/CLAUDE.md`),
+  ])
   const repository: Snapshot = {
     ...emptySnapshot(),
     isRepo: true,
+    hasCheckScript,
+    hasClaudeMd,
     branch,
     lastCommit,
     changedFiles: status.split('\n').filter(Boolean).length,
@@ -229,7 +237,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'campaign',
-      description: 'Show the campaign panel: session, running commands, phase, tasks, check.sh',
+      description: 'Show the campaign panel: session, running commands, phase, tasks, check.sh, tips',
       argumentHint: '[theme [name] | layout [compact|boxed]]',
     })
     await loadPrefs($)
