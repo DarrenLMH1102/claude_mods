@@ -7,6 +7,21 @@ A collection of mods for [Claude Code](https://claude.com/claude-code). Each mod
 | [`pokemon-agents`](plugins/pokemon-agents) | A `/pokemon` side pane where the main agent and every subagent is an animated pixel-art Pokémon, with the tool it is using under it. |
 | [`campaign-panel`](plugins/campaign-panel) | A pane with the current phase, line budget, test count, criteria and the last `check.sh` result of a `Plan.md` campaign. |
 
+## campaign-panel
+
+| Command | What it does |
+| --- | --- |
+| `/campaign` | Open the panel and refresh it |
+| `/campaign theme [name]` | Pick `auto` (follows `/theme`), `tokyo-night`, `catppuccin`, `pokemon` or `stardew`; with no name, the next one |
+| `/campaign layout [compact\|boxed]` | Pick a layout; with no name, the other one |
+
+- With the pane focused, `1` to `4` hide or show a section and `r` refreshes. Theme, layout and hidden sections are remembered.
+- A pop-up appears when `check.sh` fails, and when added lines, context, 5-hour usage or weekly usage pass 80%.
+- The status line keeps the phase, last check and task count in view while the pane is closed.
+- Context and cost trend lines cover the current session, one reading per turn.
+- Without a `Plan.md`, the panel shows the branch, last commit and changed files.
+- `tokyo-night`, `catppuccin` and `pokemon` set text colours only and may be hard to read on a light terminal. `stardew` paints its own background. It is inspired by Stardew Valley's menus and uses no game art, logos or fonts.
+
 ## Install a mod
 
 In a Claude Code terminal session:

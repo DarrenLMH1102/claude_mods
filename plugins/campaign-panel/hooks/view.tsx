@@ -315,12 +315,13 @@ export function view(
     </Box>
   )
 
-  const frame = isCompact && theme.isCompactFramed
-    ? { borderStyle: theme.border, borderColor: colors.border, paddingX: 1, ...ground }
-    : {}
+  const frame =
+    isCompact && theme.isCompactFramed
+      ? { borderStyle: theme.border, borderColor: colors.border, paddingX: 1 }
+      : {}
 
   return (
-    <Box flexDirection="column" {...frame}>
+    <Box flexDirection="column" {...frame} {...ground}>
       {isCompact && summary !== '' && row(<Text bold color={colors.accent}>{summary}</Text>)}
       {sessionPart}
       {runningPart}
