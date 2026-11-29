@@ -1,8 +1,11 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, RenderChildren } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
 
-import type { CheckRun, RateWindow, RunningCommand, SessionReading, Snapshot } from '../types'
-import { bar, clockTime, codeLines, elapsed, readCriteria, readTasks, resetText, shareColor, tokens } from './format'
+import type { CheckRun, Prefs, RateWindow, RunningCommand, SessionReading, Snapshot } from '../types'
+import { clockTime, codeLines, readCriteria, readTasks } from './format'
+import { readPrefs, runArgs } from './prefs'
+import { THEMES } from './themes'
+import { view } from './view'
 
 const PANE = 'campaign'
 const TITLE = 'Campaign'
@@ -13,10 +16,11 @@ const lastCheck = atom({ plugin: 'campaign-panel', key: 'check' } as const, null
 const sessionInfo = atom({ plugin: 'campaign-panel', key: 'session' } as const, null, { shape: 'session-1' })
 const running = atom({ plugin: 'campaign-panel', key: 'running' } as const, [], { shape: 'running-1' })
 
+const prefs = atom({ plugin: 'campaign-panel', key: 'prefs' } as const, readPrefs(undefined), { shape: 'prefs-1' })
+
 const CHANGING_TOOLS = ['Bash', 'Edit', 'Write', 'NotebookEdit']
 const CHECK_OK = /check\.sh: ok \(([^)]*)\)/
 const SESSION_EVERY_MS = 5000
-const LIMIT_NAMES: Record<string, string> = { five_hour: '5-hour', seven_day: 'Weekly' }
 
 let pendingRefresh: { cancel: () => void } | undefined
 let sessionTimer: { cancel: () => void } | undefined
@@ -145,6 +149,17 @@ async function refreshSession($: EngineInterface) {
   await update($, sessionInfo, () => info)
 }
 
+// The saved choice, copied into state because drawing reads state.
+async function loadPrefs($: EngineInterface) {
+  const saved = readPrefs(await $.store.get('prefs'))
+  await update($, prefs, () => saved)
+}
+
+async function savePrefs($: EngineInterface, change: (current: Prefs) => Prefs) {
+  await update($, prefs, change)
+  await $.store.set('prefs', await read($, prefs))
+}
+
 // Refreshes outside the tool call's dispatch, once the burst of edits settles.
 function scheduleRefresh($: EngineInterface) {
   pendingRefresh?.cancel()
@@ -157,7 +172,9 @@ export const register: Register = on => {
     await $.command.register({
       name: 'campaign',
       description: 'Show the campaign panel: session, running commands, phase, tasks, check.sh',
+      argumentHint: '[theme [name] | layout [compact|boxed]]',
     })
+    await loadPrefs($)
     void $.ui.open({ id: PANE, title: TITLE })
     scheduleRefresh($)
     sessionTimer?.cancel()
@@ -166,8 +183,18 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('command.run', { command: 'campaign' }, async $ => {
+  on('command.run', { command: 'campaign' }, async ($, e) => {
+    await loadPrefs($)
     await $.ui.open({ id: PANE, title: TITLE })
+    if (e.args.trim() !== '') {
+      const result = runArgs(await read($, prefs), e.args)
+      if (result.prefs) {
+        const chosen = result.prefs
+        await savePrefs($, () => chosen)
+      }
+
+      return { text: result.text }
+    }
     await Promise.all([refresh($), refreshSession($)])
 
     return { text: 'Campaign panel opened and refreshed.' }
@@ -229,193 +256,17 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text } = $.ui.resolve(e)
-    const [state, check, session, commands] = await Promise.all([
+    const [state, check, session, commands, chosen] = await Promise.all([
       read($, snapshot),
       read($, lastCheck),
       read($, sessionInfo),
       read($, running),
+      read($, prefs),
     ])
-    const width = Math.max(24, e.props.bodyColumns)
-    const barWidth = Math.max(6, Math.min(24, width - 34))
-    const now = session?.readAt ?? 0
 
-    const label = (text: string) => <Text dimColor>{text.padEnd(10)}</Text>
-    const meter = (used: number, total: number, colorTotal = total) => (
-      <Text color={shareColor(used, colorTotal)}>{bar(used, total, barWidth)}</Text>
-    )
-    const section = (title: string, body: RenderChildren) => (
-      <Box flexDirection="column" borderStyle="round" borderColor="subtle" paddingX={1}>
-        <Text bold color="claude" wrap="truncate-end">
-          {title}
-        </Text>
-        {body}
-      </Box>
-    )
-
-    const sessionPart = section(
-      'Session',
-      session ? (
-        <Box flexDirection="column">
-          <Text wrap="truncate-end">
-            {label('Model')}
-            <Text bold>{session.model}</Text>
-          </Text>
-          {(() => {
-            const percent =
-              session.contextPercent ??
-              (session.contextTokens !== null ? (100 * session.contextTokens) / session.contextWindow : null)
-            return (
-              <Text wrap="truncate-end">
-                {label('Context')}
-                {percent !== null && meter(percent, 100)}
-                {percent !== null ? ` ${Math.round(percent)}%` : ''}
-                {session.contextTokens !== null
-                  ? ` · ${tokens(session.contextTokens)} / ${tokens(session.contextWindow)}`
-                  : ` · window ${tokens(session.contextWindow)}`}
-              </Text>
-            )
-          })()}
-          {session.limits.length === 0 && (
-            <Text wrap="truncate-end">
-              {label('Usage')}
-              <Text dimColor>no limit reading yet (comes with the next reply)</Text>
-            </Text>
-          )}
-          {session.limits.map(limit => (
-            <Text wrap="truncate-end">
-              {label(LIMIT_NAMES[limit.kind] ?? limit.kind)}
-              {meter(limit.percentUsed, 100)}
-              {` ${Math.round(limit.percentUsed)}%`}
-              <Text dimColor>{` ${resetText(limit.resetsAt, now)}`}</Text>
-            </Text>
-          ))}
-          {session.costUsd !== null && (
-            <Text wrap="truncate-end">
-              {label('Cost')}
-              {`$${session.costUsd.toFixed(2)}`}
-              <Text dimColor> this session</Text>
-            </Text>
-          )}
-        </Box>
-      ) : (
-        <Text dimColor>Reading the session…</Text>
-      ),
-    )
-
-    const runningPart = section(
-      `Running${commands.length ? ` (${commands.length})` : ''}`,
-      commands.length === 0 ? (
-        <Text dimColor>No shell command running.</Text>
-      ) : (
-        <Box flexDirection="column">
-          {commands.map(one => (
-            <Text wrap="truncate-end">
-              <Text color={one.isBackground ? 'suggestion' : 'warning'}>{one.isBackground ? '◷ bg ' : '⟳ fg '}</Text>
-              <Text dimColor>{elapsed(one.startedAt, Math.max(now, one.startedAt)).padStart(5)} </Text>
-              {one.command.replace(/\s+/g, ' ')}
-            </Text>
-          ))}
-        </Box>
-      ),
-    )
-
-    if (!state) return <Box flexDirection="column">{sessionPart}{runningPart}<Text dimColor>Reading the campaign files…</Text></Box>
-    if (!state.isCampaign) return <Box flexDirection="column">{sessionPart}{runningPart}<Text dimColor>No Plan.md in this repository.</Text></Box>
-
-    const testsAfter = state.tests + (state.plannedTests ?? 0)
-    const campaignPart = section(
-      state.phase ? `Phase ${state.phase}${state.phaseContent ? ` · ${state.phaseContent}` : ''}` : 'Campaign',
-      state.error ? (
-        <Text color="error">Refresh failed: {state.error}</Text>
-      ) : (
-        <Box flexDirection="column">
-          <Text wrap="truncate-end">
-            {label('Branch')}
-            {state.branch}
-            <Text color={state.changedFiles > 0 ? 'warning' : 'success'}>
-              {state.changedFiles > 0 ? ` ● ${state.changedFiles} changed` : ' ✓ clean'}
-            </Text>
-          </Text>
-          <Text wrap="truncate-end">
-            {label('Commit')}
-            <Text dimColor>{state.lastCommit}</Text>
-          </Text>
-          {state.budget !== null && state.linesAdded !== null && (
-            <Text wrap="truncate-end">
-              {label('Lines')}
-              {meter(state.linesAdded, state.budget)}
-              {` ${state.linesAdded} / ${state.budget}`}
-            </Text>
-          )}
-          <Text wrap="truncate-end">
-            {label('Tests')}
-            {state.allowedTests !== null && meter(state.tests, state.allowedTests, state.allowedTests)}
-            {` ${state.tests} / ${state.allowedTests ?? '?'}`}
-            {state.plannedTests ? (
-              <Text color={shareColor(testsAfter, state.allowedTests ?? testsAfter)}>{` → ${testsAfter} planned`}</Text>
-            ) : (
-              ''
-            )}
-          </Text>
-          <Text wrap="truncate-end">
-            {label('check.sh')}
-            {check ? (
-              <Text color={check.isOk ? 'success' : 'error'}>
-                {check.isOk ? '✓ ' : '✗ '}
-                {check.summary} <Text dimColor>at {check.at}</Text>
-              </Text>
-            ) : (
-              <Text dimColor>not run in this session</Text>
-            )}
-          </Text>
-        </Box>
-      ),
-    )
-
-    const done = state.tasks.filter(task => task.isDone).length
-    const passed = (state.criteria ?? []).filter(criterion => criterion.isPassed).length
-    const tasksPart = section(
-      `Tasks ${done} / ${state.tasks.length} done`,
-      <Box flexDirection="column">
-        {state.tasks.length === 0 && <Text dimColor>No tasks for this phase in Plan.md.</Text>}
-        {state.tasks.map(task => (
-          <Text wrap="truncate-end">
-            <Text color={task.isDone ? 'success' : 'warning'}>{task.isDone ? '✓ ' : '○ '}</Text>
-            <Text bold={!task.isDone} dimColor={task.isDone}>
-              {task.id}
-            </Text>{' '}
-            <Text dimColor={task.isDone}>{task.task.replace(/`/g, '')}</Text>
-          </Text>
-        ))}
-        <Text wrap="wrap">
-          {label('Criteria')}
-          {state.criteria === null ? (
-            <Text dimColor>none in tasks.json yet</Text>
-          ) : (
-            <Text>
-              <Text dimColor>{`${passed} / ${state.criteria.length} passed  `}</Text>
-              {state.criteria.map(criterion => (
-                <Text color={criterion.isPassed ? 'success' : 'warning'}>
-                  {criterion.isPassed ? '✓' : '○'}
-                  {criterion.id}{' '}
-                </Text>
-              ))}
-            </Text>
-          )}
-        </Text>
-      </Box>,
-    )
-
-    return (
-      <Box flexDirection="column">
-        {sessionPart}
-        {runningPart}
-        {campaignPart}
-        {tasksPart}
-        <Text dimColor wrap="truncate-end">
-          {' '}Updated {state.refreshedAt} · /campaign refreshes
-        </Text>
-      </Box>
+    return view(
+      { Box, Text },
+      { state, check, session, commands, prefs: chosen, theme: THEMES[chosen.theme], columns: e.props.bodyColumns },
     )
   })
 }

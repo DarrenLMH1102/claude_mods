@@ -37,6 +37,14 @@ export type SessionReading = {
 
 export type RunningCommand = { id: string; command: string; startedAt: number; isBackground: boolean }
 
+export type ThemeName = 'auto' | 'tokyo-night' | 'catppuccin' | 'pokemon' | 'stardew'
+
+export type Layout = 'compact' | 'boxed'
+
+export type SectionId = 'session' | 'running' | 'campaign' | 'tasks'
+
+export type Prefs = { theme: ThemeName; layout: Layout; collapsed: SectionId[] }
+
 declare module 'claude-code' {
   interface PluginState {
     'campaign-panel': {
@@ -44,6 +52,7 @@ declare module 'claude-code' {
       check: Shaped<CheckRun | null>
       session: Shaped<SessionReading | null>
       running: Shaped<RunningCommand[]>
+      prefs: Shaped<Prefs>
     }
   }
 }

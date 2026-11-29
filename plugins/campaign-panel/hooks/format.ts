@@ -30,14 +30,14 @@ export function readTasks(plan: string, phase: string, commitSubjects: string): 
   }))
 }
 
-export function bar(used: number, total: number, width: number) {
+export function bar(used: number, total: number, width: number, glyphs: { filled: string; empty: string }) {
   const filled = Math.min(width, Math.round((Math.max(0, used) / Math.max(1, total)) * width))
-  return '█'.repeat(filled) + '░'.repeat(width - filled)
+  return glyphs.filled.repeat(filled) + glyphs.empty.repeat(width - filled)
 }
 
-export function shareColor(used: number, total: number) {
-  if (used > total) return 'error'
-  return used > 0.8 * total ? 'warning' : 'success'
+export function shareTone(used: number, total: number) {
+  if (used > total) return 'bad'
+  return used > 0.8 * total ? 'warn' : 'ok'
 }
 
 export function tokens(count: number) {

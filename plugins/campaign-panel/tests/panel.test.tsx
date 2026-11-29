@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
 const PANE = {
@@ -31,6 +31,9 @@ const FILES: Record<string, string> = {
   '/repo/src/poc/a.py': 'x = 1\n# why\n\ny = 2\nz = 3\n',
 }
 
+// The detail tests read the boxed layout; the saved choice selects it.
+const BOXED = { prefs: { theme: 'auto', layout: 'boxed', collapsed: [] } }
+
 const NOW = Date.parse('2026-11-06T14:00:00')
 
 function git(argv: readonly string[]) {
@@ -47,7 +50,8 @@ function git(argv: readonly string[]) {
   return ''
 }
 
-function stubRepo(on: Parameters<TestBody>[1], files = FILES) {
+function stubRepo(on: Parameters<TestBody>[1], files = FILES, saved: Record<string, unknown> = BOXED) {
+  mock.store(on, saved)
   on('command.register', () => ({ value: { command: 'campaign' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('clock.now', () => ({ value: NOW }))
@@ -78,10 +82,10 @@ function stubRepo(on: Parameters<TestBody>[1], files = FILES) {
   }))
 }
 
-const openPane = ($: Parameters<TestBody>[0]) =>
+const openPane = ($: Parameters<TestBody>[0], args = '') =>
   $.command.run({
     command: 'campaign',
-    args: '',
+    args,
     origin: { kind: 'composer' },
     presentation: { isFullscreen: true, columns: 160 },
   })
@@ -161,4 +165,65 @@ test('a repository without Plan.md says so', async ($, on) => {
 
   expect((await ui.find({ type: 'Text', text: /Plan\.md/ }))?.text).toBe('No Plan.md in this repository.')
   await ui.unmount()
+})
+
+const texts = async ($: Parameters<TestBody>[0], bodyColumns = 80) => {
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns } })
+  const found = (await ui.findAll({ type: 'Text' })).map(one => one.text).join('\n')
+  await ui.unmount()
+  return found
+}
+
+for (const layout of ['compact', 'boxed'] as const) {
+  for (const columns of [40, 80]) {
+    test(`the ${layout} layout shows the key values at ${columns} columns`, async ($, on) => {
+      stubRepo(on, FILES, { prefs: { theme: 'auto', layout, collapsed: [] } })
+      await openPane($)
+      const shown = await texts($, columns)
+
+      for (const value of ['claude-opus-5-5', '62%', 'resets 16:00', 'Mon 09:00', '$3.21', ' 2 / 70', '2 / 40', 'phase/8-catalogs', '8392a6f', 'T8.2', 'C8.1']) {
+        expect(shown).toContain(value)
+      }
+    })
+
+    test(`the stardew theme keeps its names and marks, ${layout} at ${columns} columns`, async ($, on) => {
+      stubRepo(on, FILES, { prefs: { theme: 'stardew', layout, collapsed: [] } })
+      await openPane($)
+      const shown = await texts($, columns)
+
+      for (const value of ['═╡ Farmer ╞═', 'Season: Phase 8', 'Quest Log 1 / 3', 'Chores', 'Hearts', '♥C8.1', '♡C8.2', '★ ', 'g $3.21', 'Energy', ' 38% · 124k / 200k used']) {
+        expect(shown).toContain(value)
+      }
+    })
+  }
+}
+
+test('other themes keep the plain names', async ($, on) => {
+  stubRepo(on)
+  await openPane($, 'theme pokemon')
+  await openPane($)
+  const shown = await texts($)
+
+  expect(shown).toContain('Session')
+  expect(shown).not.toContain('Farmer')
+})
+
+test('theme and layout commands set, cycle, save and refuse unknown names', async ($, on) => {
+  stubRepo(on, FILES, {})
+
+  expect((await openPane($, 'theme stardew')).text).toBe('Theme: stardew.')
+  expect((await openPane($, 'theme')).text).toBe('Theme: auto.')
+  expect((await openPane($, 'theme')).text).toBe('Theme: tokyo-night.')
+  expect((await openPane($, 'layout')).text).toBe('Layout: boxed.')
+  expect((await openPane($, 'layout compact')).text).toBe('Layout: compact.')
+  expect((await openPane($, 'theme neon')).text).toContain('Unknown theme "neon". Choose: auto, tokyo-night')
+  expect((await openPane($, 'colour')).text).toContain('Usage:')
+  expect((await openPane($, 'theme')).text).toBe('Theme: catppuccin.')
+})
+
+test('a saved value that is not recognised falls back to the defaults', async ($, on) => {
+  stubRepo(on, FILES, { prefs: { theme: 'neon', layout: 7 } })
+
+  expect((await openPane($, 'theme')).text).toBe('Theme: tokyo-night.')
+  expect((await openPane($, 'layout')).text).toBe('Layout: boxed.')
 })
