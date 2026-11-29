@@ -19,7 +19,16 @@ export type ViewData = {
   columns: number
 }
 
-export function view({ Box, Text }: Pick<ElementTable<'terminal'>, 'Box' | 'Text'>, data: ViewData) {
+export type ViewActions = {
+  toggle: (id: SectionId) => Promise<unknown>
+  refresh: () => Promise<unknown>
+}
+
+export function view(
+  { Box, Text, Button }: Pick<ElementTable<'terminal'>, 'Box' | 'Text' | 'Button'>,
+  data: ViewData,
+  actions: ViewActions,
+) {
   const { state, check, session, commands, prefs, theme, columns } = data
   const { colors, names, marks } = theme
   const isCompact = prefs.layout === 'compact'
@@ -42,11 +51,16 @@ export function view({ Box, Text }: Pick<ElementTable<'terminal'>, 'Box' | 'Text
     <Text color={color}>{bar(used, total, barWidth, theme.meter)}</Text>
   )
 
-  const section = (id: SectionId, title: string, body: RenderChildren) => {
+  // The heading is the section's button: its number hides or shows the body.
+  const section = (id: SectionId, hotkey: string, title: string, content: RenderChildren) => {
+    const isHidden = prefs.collapsed.includes(id)
+    const body = isHidden ? null : content
     const head = (
-      <Text bold color={colors.sections[id]} wrap="truncate-end">
-        {theme.heading(title)}
-      </Text>
+      <Button key={id} plain hotkey={hotkey} onPress={() => actions.toggle(id)}>
+        <Text bold color={colors.sections[id]}>
+          {`${theme.heading(title)}${isHidden ? ' ▸' : ''}`}
+        </Text>
+      </Button>
     )
 
     return isCompact ? (
@@ -118,6 +132,40 @@ export function view({ Box, Text }: Pick<ElementTable<'terminal'>, 'Box' | 'Text
       </Box>
     )
 
+  const checkRow = () =>
+    row(
+      label('check.sh'),
+      check ? (
+        <Text color={check.isOk ? colors.ok : colors.bad}>
+          {check.isOk ? '✓ ' : '✗ '}
+          {check.summary} <Text {...faint}>at {check.at}</Text>
+        </Text>
+      ) : (
+        <Text {...faint}>not run in this session</Text>
+      ),
+    )
+
+  const gitRows = (current: Snapshot) => [
+    row(
+      label('Branch'),
+      current.branch,
+      <Text color={current.changedFiles > 0 ? colors.warn : colors.ok}>
+        {current.changedFiles > 0 ? ` ● ${current.changedFiles} changed` : ' ✓ clean'}
+      </Text>,
+    ),
+    row(label('Commit'), <Text {...faint}>{current.lastCommit}</Text>),
+  ]
+
+  const repositoryBody = (current: Snapshot) =>
+    current.error ? (
+      row(<Text color={colors.bad}>Refresh failed: {current.error}</Text>)
+    ) : (
+      <Box flexDirection="column">
+        {gitRows(current)}
+        {check && checkRow()}
+      </Box>
+    )
+
   const campaignBody = (current: Snapshot) => {
     if (current.error) return row(<Text color={colors.bad}>Refresh failed: {current.error}</Text>)
     const testsAfter = current.tests + (current.plannedTests ?? 0)
@@ -154,25 +202,8 @@ export function view({ Box, Text }: Pick<ElementTable<'terminal'>, 'Box' | 'Text
             {tests}
           </Box>
         )}
-        {row(
-          label('check.sh'),
-          check ? (
-            <Text color={check.isOk ? colors.ok : colors.bad}>
-              {check.isOk ? '✓ ' : '✗ '}
-              {check.summary} <Text {...faint}>at {check.at}</Text>
-            </Text>
-          ) : (
-            <Text {...faint}>not run in this session</Text>
-          ),
-        )}
-        {row(
-          label('Branch'),
-          current.branch,
-          <Text color={current.changedFiles > 0 ? colors.warn : colors.ok}>
-            {current.changedFiles > 0 ? ` ● ${current.changedFiles} changed` : ' ✓ clean'}
-          </Text>,
-        )}
-        {row(label('Commit'), <Text {...faint}>{current.lastCommit}</Text>)}
+        {checkRow()}
+        {gitRows(current)}
       </Box>
     )
   }
@@ -181,17 +212,24 @@ export function view({ Box, Text }: Pick<ElementTable<'terminal'>, 'Box' | 'Text
   const tasksBody = (current: Snapshot) => {
     const passed = (current.criteria ?? []).filter(criterion => criterion.isPassed).length
 
+    const nextTask = current.tasks.find(task => !task.isDone)
+
     return (
       <Box flexDirection="column">
         {current.tasks.length === 0 && note('No tasks for this phase in Plan.md.')}
+        {current.tasks.length > 0 &&
+          row(label('Progress'), meter(done, current.tasks.length, colors.ok), ` ${done} / ${current.tasks.length}`)}
         {current.tasks.map(task =>
           row(
-            <Text color={task.isDone ? colors.ok : colors.warn}>{`${task.isDone ? marks.done : marks.todo} `}</Text>,
+            <Text color={task.isDone ? colors.ok : task === nextTask ? colors.accent : colors.warn}>
+              {`${task.isDone ? marks.done : task === nextTask ? marks.next : marks.todo} `}
+            </Text>,
             <Text bold={!task.isDone} {...(task.isDone ? faint : {})}>
               {task.id}
             </Text>,
             ' ',
             <Text {...(task.isDone ? faint : {})}>{task.task.replace(/`/g, '')}</Text>,
+            task === nextTask && <Text color={colors.accent}> ← next</Text>,
           ),
         )}
         <Text {...ink} wrap="wrap">
@@ -223,21 +261,31 @@ export function view({ Box, Text }: Pick<ElementTable<'terminal'>, 'Box' | 'Text
     .filter(Boolean)
     .join(' · ')
 
-  const sessionPart = section('session', names.session, sessionBody)
+  const sessionPart = section('session', '1', names.session, sessionBody)
   const runningPart = section(
     'running',
+    '2',
     `${names.running}${commands.length ? ` (${commands.length})` : ''}`,
     runningBody,
   )
   const campaignParts = !state ? (
-    note('Reading the campaign files…')
+    note('Reading the repository…')
+  ) : !state.isRepo ? (
+    note('Not a git repository.')
   ) : !state.isCampaign ? (
-    note('No Plan.md in this repository.')
+    section('campaign', '3', names.repository, repositoryBody(state))
   ) : (
     <Box flexDirection="column">
-      {section('campaign', theme.campaignTitle(state.phase, state.phaseContent), campaignBody(state))}
-      {section('tasks', `${names.tasks} ${done} / ${state.tasks.length} done`, tasksBody(state))}
-      {note(`Updated ${state.refreshedAt} · /campaign refreshes`)}
+      {section('campaign', '3', theme.campaignTitle(state.phase, state.phaseContent), campaignBody(state))}
+      {section('tasks', '4', `${names.tasks} ${done} / ${state.tasks.length} done`, tasksBody(state))}
+    </Box>
+  )
+  const footer = (
+    <Box flexDirection="row" columnGap={1}>
+      <Button key="refresh" plain hotkey="r" onPress={() => actions.refresh()}>
+        <Text {...faint}>refresh</Text>
+      </Button>
+      {state && <Text {...faint}>· updated {state.refreshedAt}</Text>}
     </Box>
   )
 
@@ -251,6 +299,7 @@ export function view({ Box, Text }: Pick<ElementTable<'terminal'>, 'Box' | 'Text
       {sessionPart}
       {runningPart}
       {campaignParts}
+      {footer}
     </Box>
   )
 }

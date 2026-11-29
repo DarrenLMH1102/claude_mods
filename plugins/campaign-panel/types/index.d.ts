@@ -3,6 +3,7 @@ export type Criterion = { id: string; isPassed: boolean }
 export type PhaseTask = { id: string; task: string; isDone: boolean }
 
 export type Snapshot = {
+  isRepo: boolean
   isCampaign: boolean
   branch: string
   lastCommit: string

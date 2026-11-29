@@ -17,7 +17,7 @@ export type Theme = {
   isCompactFramed: boolean
   meter: { filled: string; empty: string }
   heading: (title: string) => string
-  names: { session: string; running: string; campaign: string; tasks: string; criteria: string }
+  names: { session: string; running: string; tasks: string; criteria: string; repository: string }
   campaignTitle: (phase: string | null, content: string) => string
   context: { label: string; short: string; isRemaining: boolean }
   cost: { label: string; prefix: string }
@@ -29,7 +29,7 @@ const PLAIN = {
   isCompactFramed: false,
   meter: { filled: '▰', empty: '▱' },
   heading: (title: string) => title,
-  names: { session: 'Session', running: 'Running', campaign: 'Campaign', tasks: 'Tasks', criteria: 'Criteria' },
+  names: { session: 'Session', running: 'Running', tasks: 'Tasks', criteria: 'Criteria', repository: 'Repository' },
   campaignTitle: (phase: string | null, content: string) =>
     phase ? `Phase ${phase}${content ? ` · ${content}` : ''}` : 'Campaign',
   context: { label: 'Context', short: 'ctx', isRemaining: false },
@@ -89,7 +89,7 @@ export const THEMES: Record<ThemeName, Theme> = {
     border: 'double',
     isCompactFramed: true,
     heading: title => `═╡ ${title} ╞═`,
-    names: { session: 'Farmer', running: 'Chores', campaign: 'Season', tasks: 'Quest Log', criteria: 'Hearts' },
+    names: { session: 'Farmer', running: 'Chores', tasks: 'Quest Log', criteria: 'Hearts', repository: 'Farm' },
     campaignTitle: (phase, content) =>
       phase ? `Season: Phase ${phase}${content ? ` · ${content}` : ''}` : 'Season',
     context: { label: 'Energy', short: 'energy', isRemaining: true },

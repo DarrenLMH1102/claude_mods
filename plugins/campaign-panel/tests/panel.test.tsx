@@ -50,7 +50,7 @@ function git(argv: readonly string[]) {
   return ''
 }
 
-function stubRepo(on: Parameters<TestBody>[1], files = FILES, saved: Record<string, unknown> = BOXED) {
+function stubRepo(on: Parameters<TestBody>[1], files = FILES, saved: Record<string, unknown> = BOXED, isRepo = true) {
   mock.store(on, saved)
   on('command.register', () => ({ value: { command: 'campaign' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
@@ -73,8 +73,8 @@ function stubRepo(on: Parameters<TestBody>[1], files = FILES, saved: Record<stri
   on('fs.read', (_, e) => ({ value: files[e.path] ?? '' }))
   on('process.run', (_, e) => ({
     value: {
-      exitCode: 0,
-      stdout: e.argv[0] === 'git' ? git(e.argv) : 'def test_a\ndef test_b\n',
+      exitCode: isRepo ? 0 : 128,
+      stdout: !isRepo ? '' : e.argv[0] === 'git' ? git(e.argv) : 'def test_a\ndef test_b\n',
       stderr: '',
       isStdoutTruncated: false,
       isStderrTruncated: false,
@@ -122,7 +122,7 @@ test('a task is done when a branch commit names it; a T8.10 commit does not mark
   const ui = await $.ui.mount(PANE)
 
   expect((await ui.find({ type: 'Text', text: /^Tasks/ }))?.text).toBe('Tasks 1 / 3 done')
-  expect((await ui.find({ type: 'Text', text: /T8\.1 / }))?.text).toBe('○ T8.1 Download the data sheets')
+  expect((await ui.find({ type: 'Text', text: /T8\.1 / }))?.text).toBe('▶ T8.1 Download the data sheets ← next')
   expect((await ui.find({ type: 'Text', text: /T8\.2 / }))?.text).toBe('○ T8.2 Hand-checked tables')
   expect((await ui.find({ type: 'Text', text: /T8\.10 / }))?.text).toBe('✓ T8.10 A late task')
   await ui.unmount()
@@ -158,13 +158,22 @@ test('a check.sh run in Bash is shown with its result', async ($, on) => {
   await ui.unmount()
 })
 
-test('a repository without Plan.md says so', async ($, on) => {
+test('a repository without Plan.md shows its git state', async ($, on) => {
   stubRepo(on, {})
   await openPane($)
-  const ui = await $.ui.mount(PANE)
+  const shown = await texts($)
 
-  expect((await ui.find({ type: 'Text', text: /Plan\.md/ }))?.text).toBe('No Plan.md in this repository.')
-  await ui.unmount()
+  expect(shown).toContain('Repository')
+  expect(shown).toContain('phase/8-catalogs')
+  expect(shown).toContain('● 2 changed')
+  expect(shown).not.toContain('Tasks')
+})
+
+test('a folder outside git says so', async ($, on) => {
+  stubRepo(on, {}, BOXED, false)
+  await openPane($)
+
+  expect(await texts($)).toContain('Not a git repository.')
 })
 
 const texts = async ($: Parameters<TestBody>[0], bodyColumns = 80) => {
@@ -226,4 +235,31 @@ test('a saved value that is not recognised falls back to the defaults', async ($
 
   expect((await openPane($, 'theme')).text).toBe('Theme: tokyo-night.')
   expect((await openPane($, 'layout')).text).toBe('Layout: boxed.')
+})
+
+test('a heading button hides its section, saves that, and shows it again', async ($, on) => {
+  stubRepo(on)
+  await openPane($)
+  const ui = await $.ui.mount(PANE)
+
+  await ui.press({ key: 'session' })
+  expect(await ui.find({ type: 'Text', text: /^Model/ })).toBeUndefined()
+  await openPane($)
+  expect(await ui.find({ type: 'Text', text: /^Model/ })).toBeUndefined()
+
+  await ui.press({ key: 'session' })
+  expect(await ui.find({ type: 'Text', text: /^Model/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the refresh button reads the repository again', async ($, on) => {
+  const files = { ...FILES }
+  stubRepo(on, files)
+  await openPane($)
+  const ui = await $.ui.mount(PANE)
+
+  delete files['/repo/Plan.md']
+  await ui.press({ key: 'refresh' })
+  expect(await ui.find({ type: 'Text', text: /Repository/ })).toBeDefined()
+  await ui.unmount()
 })

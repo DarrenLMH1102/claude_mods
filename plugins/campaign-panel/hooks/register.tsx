@@ -11,7 +11,7 @@ const PANE = 'campaign'
 const TITLE = 'Campaign'
 // Change a tag when its value's fields change: it declines what an earlier
 // version stored, which outlives a reload.
-const snapshot = atom({ plugin: 'campaign-panel', key: 'snapshot' } as const, null, { shape: 'snapshot-2' })
+const snapshot = atom({ plugin: 'campaign-panel', key: 'snapshot' } as const, null, { shape: 'snapshot-3' })
 const lastCheck = atom({ plugin: 'campaign-panel', key: 'check' } as const, null, { shape: 'check-1' })
 const sessionInfo = atom({ plugin: 'campaign-panel', key: 'session' } as const, null, { shape: 'session-1' })
 const running = atom({ plugin: 'campaign-panel', key: 'running' } as const, [], { shape: 'running-1' })
@@ -65,6 +65,7 @@ async function countTests($: EngineInterface, root: string) {
 }
 
 const emptySnapshot = (): Snapshot => ({
+  isRepo: false,
   isCampaign: false,
   branch: '',
   lastCommit: '',
@@ -84,12 +85,23 @@ const emptySnapshot = (): Snapshot => ({
 
 async function takeSnapshot($: EngineInterface): Promise<Snapshot> {
   const root = await git($, await $.session.cwd(), ['rev-parse', '--show-toplevel'])
-  if (!root || !(await $.fs.exists(`${root}/Plan.md`))) return emptySnapshot()
+  if (!root) return emptySnapshot()
 
-  const [branch, lastCommit, status, plan, rules, base] = await Promise.all([
+  const [branch, lastCommit, status] = await Promise.all([
     git($, root, ['rev-parse', '--abbrev-ref', 'HEAD']),
     git($, root, ['log', '-1', '--oneline']),
     git($, root, ['status', '--porcelain']),
+  ])
+  const repository: Snapshot = {
+    ...emptySnapshot(),
+    isRepo: true,
+    branch,
+    lastCommit,
+    changedFiles: status.split('\n').filter(Boolean).length,
+  }
+  if (!(await $.fs.exists(`${root}/Plan.md`))) return repository
+
+  const [plan, rules, base] = await Promise.all([
     $.fs.read(`${root}/Plan.md`),
     $.fs.read(`${root}/CLAUDE.md`),
     mergeBase($, root),
@@ -102,11 +114,8 @@ async function takeSnapshot($: EngineInterface): Promise<Snapshot> {
   const subjects = base ? await git($, root, ['log', `${base}..HEAD`, '--format=%s']) : ''
 
   return {
-    ...emptySnapshot(),
+    ...repository,
     isCampaign: true,
-    branch,
-    lastCommit,
-    changedFiles: status.split('\n').filter(Boolean).length,
     phase,
     phaseContent: row?.[1]?.trim() ?? '',
     budget: row ? Number(row[2]) : null,
@@ -123,6 +132,7 @@ async function refresh($: EngineInterface) {
   const next = await takeSnapshot($).catch(
     (error: unknown): Snapshot => ({
       ...emptySnapshot(),
+      isRepo: true,
       isCampaign: true,
       error: error instanceof Error ? error.message : String(error),
     }),
@@ -255,7 +265,7 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Text, Button } = $.ui.resolve(e)
     const [state, check, session, commands, chosen] = await Promise.all([
       read($, snapshot),
       read($, lastCheck),
@@ -265,8 +275,18 @@ export const register: Register = on => {
     ])
 
     return view(
-      { Box, Text },
+      { Box, Text, Button },
       { state, check, session, commands, prefs: chosen, theme: THEMES[chosen.theme], columns: e.props.bodyColumns },
+      {
+        toggle: id =>
+          savePrefs($, current => ({
+            ...current,
+            collapsed: current.collapsed.includes(id)
+              ? current.collapsed.filter(one => one !== id)
+              : [...current.collapsed, id],
+          })),
+        refresh: () => Promise.all([refresh($), refreshSession($)]),
+      },
     )
   })
 }
