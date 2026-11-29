@@ -1,8 +1,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { CheckRun, Prefs, RateWindow, RunningCommand, SessionReading, Snapshot } from '../types'
-import { clockTime, codeLines, readCriteria, readTasks } from './format'
+import type { CheckRun, Prefs, RateWindow, Reading, RunningCommand, SessionReading, Snapshot } from '../types'
+import { clockTime, codeLines, isCheckCommand, levelAlerts, readCriteria, readTasks, statusText } from './format'
+import type { Level } from './format'
 import { readPrefs, runArgs } from './prefs'
 import { THEMES } from './themes'
 import { view } from './view'
@@ -18,6 +19,11 @@ const running = atom({ plugin: 'campaign-panel', key: 'running' } as const, [], 
 
 const prefs = atom({ plugin: 'campaign-panel', key: 'prefs' } as const, readPrefs(undefined), { shape: 'prefs-1' })
 
+const alerted = atom({ plugin: 'campaign-panel', key: 'alerted' } as const, [], { shape: 'alerted-1' })
+const history = atom({ plugin: 'campaign-panel', key: 'history' } as const, [], { shape: 'history-1' })
+
+const HISTORY_LENGTH = 30
+const LEVEL_NAMES: Record<string, string> = { five_hour: '5-hour usage', seven_day: 'Weekly usage' }
 const CHANGING_TOOLS = ['Bash', 'Edit', 'Write', 'NotebookEdit']
 const CHECK_OK = /check\.sh: ok \(([^)]*)\)/
 const SESSION_EVERY_MS = 5000
@@ -128,6 +134,21 @@ async function takeSnapshot($: EngineInterface): Promise<Snapshot> {
   }
 }
 
+async function announce($: EngineInterface, levels: Level[]) {
+  let messages: string[] = []
+  await update($, alerted, held => {
+    const result = levelAlerts(levels, held)
+    messages = result.messages
+    return result.alerted
+  })
+  // One toast: a plugin's later toast takes the place of its earlier one.
+  if (messages.length > 0) $.ui.toast(messages.join(' · '))
+}
+
+async function showStatus($: EngineInterface) {
+  $.ui.status(statusText(await read($, snapshot), await read($, lastCheck)))
+}
+
 async function refresh($: EngineInterface) {
   const next = await takeSnapshot($).catch(
     (error: unknown): Snapshot => ({
@@ -138,6 +159,11 @@ async function refresh($: EngineInterface) {
     }),
   )
   await update($, snapshot, () => next)
+  await showStatus($)
+  if (next.budget !== null && next.budget > 0 && next.linesAdded !== null) {
+    const percent = (100 * next.linesAdded) / next.budget
+    await announce($, [{ key: 'lines', percent, message: `Lines: ${next.linesAdded} of ${next.budget} budget` }])
+  }
 }
 
 async function refreshSession($: EngineInterface) {
@@ -157,6 +183,28 @@ async function refreshSession($: EngineInterface) {
     readAt: await $.clock.now(),
   }
   await update($, sessionInfo, () => info)
+
+  const levels: Level[] = limits
+    .filter(limit => limit.kind in LEVEL_NAMES)
+    .map(limit => ({
+      key: limit.kind,
+      percent: limit.percentUsed,
+      message: `${LEVEL_NAMES[limit.kind]} at ${Math.round(limit.percentUsed)}%`,
+    }))
+  const context =
+    info.contextPercent ?? (info.contextTokens !== null ? (100 * info.contextTokens) / info.contextWindow : null)
+  if (context !== null) {
+    levels.push({ key: 'context', percent: context, message: `Context at ${Math.round(context)}%` })
+  }
+  await announce($, levels)
+}
+
+// One reading per turn, for this session's trend lines.
+async function recordReading($: EngineInterface) {
+  const info = await read($, sessionInfo)
+  if (!info) return
+  const reading: Reading = { contextPercent: info.contextPercent, costUsd: info.costUsd }
+  await update($, history, list => [...list, reading].slice(-HISTORY_LENGTH))
 }
 
 // The saved choice, copied into state because drawing reads state.
@@ -231,14 +279,20 @@ export const register: Register = on => {
       return backgroundId ? [...others, { ...command, id: backgroundId }] : others
     })
 
-    if (ran.deny === undefined && /check\.sh|git commit/.test(e.command)) {
+    // A background command's result is not in yet.
+    const isCheck = isCheckCommand(e.command)
+    if (ran.deny === undefined && !command.isBackground && (isCheck || /git commit/.test(e.command))) {
       const passed = CHECK_OK.exec(JSON.stringify(ran.result ?? ''))
       const run: CheckRun | null = passed
         ? { summary: `ok (${passed[1]})`, isOk: true, at: clockTime() }
-        : /check\.sh/.test(e.command)
+        : isCheck
           ? { summary: 'failed, see the command output', isOk: false, at: clockTime() }
           : null
-      if (run) await update($, lastCheck, () => run)
+      if (run) {
+        await update($, lastCheck, () => run)
+        await showStatus($)
+        if (!run.isOk) $.ui.toast('check.sh failed, see the command output')
+      }
     }
     scheduleRefresh($)
 
@@ -260,23 +314,25 @@ export const register: Register = on => {
       })),
     ])
     await refreshSession($)
+    await recordReading($)
 
     return next(e)
   }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
-    const [state, check, session, commands, chosen] = await Promise.all([
+    const [state, check, session, commands, chosen, readings] = await Promise.all([
       read($, snapshot),
       read($, lastCheck),
       read($, sessionInfo),
       read($, running),
       read($, prefs),
+      read($, history),
     ])
 
     return view(
       { Box, Text, Button },
-      { state, check, session, commands, prefs: chosen, theme: THEMES[chosen.theme], columns: e.props.bodyColumns },
+      { state, check, session, commands, readings, prefs: chosen, theme: THEMES[chosen.theme], columns: e.props.bodyColumns },
       {
         toggle: id =>
           savePrefs($, current => ({

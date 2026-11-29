@@ -36,6 +36,18 @@ const BOXED = { prefs: { theme: 'auto', layout: 'boxed', collapsed: [] } }
 
 const NOW = Date.parse('2026-11-06T14:00:00')
 
+const USAGE: ReturnType<typeof usage> = {
+  value: {
+    startedAt: NOW - 3600_000,
+    context: { tokens: 124_000, window: 200_000, percent: 62 },
+    rateLimits: [
+      { kind: 'five_hour', percentUsed: 23, resetsAt: '2026-11-06T16:00:00' },
+      { kind: 'seven_day', percentUsed: 9, resetsAt: '2026-11-09T09:00:00' },
+    ],
+    cost: { usd: 3.214 },
+  },
+}
+
 function git(argv: readonly string[]) {
   const command = argv.slice(1).join(' ')
   if (command === 'rev-parse --show-toplevel') return '/repo\n'
@@ -50,25 +62,24 @@ function git(argv: readonly string[]) {
   return ''
 }
 
-function stubRepo(on: Parameters<TestBody>[1], files = FILES, saved: Record<string, unknown> = BOXED, isRepo = true) {
+function stubRepo(on: Parameters<TestBody>[1], files = FILES, saved: Record<string, unknown> = BOXED, isRepo = true, readUsage = () => USAGE) {
   mock.store(on, saved)
+  const shown = { toasts: [] as string[], status: undefined as string | undefined }
+  on('ui.toast', (_, e) => {
+    shown.toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('ui.status', (_, e) => {
+    shown.status = e.text
+    return { value: undefined }
+  })
   on('command.register', () => ({ value: { command: 'campaign' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('clock.now', () => ({ value: NOW }))
   on('clock.after', () => ({ value: undefined }))
   on('session.cwd', () => ({ value: '/repo' }))
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
-  on('session.usage', () => ({
-    value: {
-      startedAt: NOW - 3600_000,
-      context: { tokens: 124_000, window: 200_000, percent: 62 },
-      rateLimits: [
-        { kind: 'five_hour', percentUsed: 23, resetsAt: '2026-11-06T16:00:00' },
-        { kind: 'seven_day', percentUsed: 9, resetsAt: '2026-11-09T09:00:00' },
-      ],
-      cost: { usd: 3.214 },
-    },
-  }))
+  on('session.usage', () => readUsage())
   on('fs.exists', (_, e) => ({ value: e.path in files }))
   on('fs.read', (_, e) => ({ value: files[e.path] ?? '' }))
   on('process.run', (_, e) => ({
@@ -80,6 +91,7 @@ function stubRepo(on: Parameters<TestBody>[1], files = FILES, saved: Record<stri
       isStderrTruncated: false,
     },
   }))
+  return shown
 }
 
 const openPane = ($: Parameters<TestBody>[0], args = '') =>
@@ -261,5 +273,95 @@ test('the refresh button reads the repository again', async ($, on) => {
   delete files['/repo/Plan.md']
   await ui.press({ key: 'refresh' })
   expect(await ui.find({ type: 'Text', text: /Repository/ })).toBeDefined()
+  await ui.unmount()
+})
+
+function usage(
+  percent: number,
+  rateLimits: { kind: string; percentUsed: number; resetsAt: string }[] = [],
+) {
+  return {
+  value: {
+    startedAt: NOW,
+    context: { tokens: percent * 2000, window: 200_000, percent },
+    rateLimits,
+    cost: { usd: percent / 10 },
+  },
+  }
+}
+
+const endTurn = ($: Parameters<TestBody>[0]) => $.classic.Stop({ stop_hook_active: false, background_tasks: [] })
+
+test('a level alert fires once above 80% and re-arms after falling back', async ($, on) => {
+  let percent = 50
+  const shown = stubRepo(on, FILES, BOXED, true, () => usage(percent))
+  on('classic.Stop', () => ({}))
+
+  for (const [next, count] of [[80, 0], [81, 1], [90, 1], [40, 1], [85, 2]] as const) {
+    percent = next
+    await endTurn($)
+    expect(shown.toasts.length).toBe(count)
+  }
+  expect(shown.toasts[1]).toBe('Context at 85%')
+})
+
+test('the line budget alerts past 80%', async ($, on) => {
+  const shown = stubRepo(on, { ...FILES, '/repo/Plan.md': PLAN.replace('| 70 |', '| 2 |') })
+  await openPane($)
+  await openPane($)
+
+  expect(shown.toasts).toEqual(['Lines: 2 of 2 budget'])
+})
+
+test('every failed check.sh run alerts; reading the file or passing does not', async ($, on) => {
+  let output = 'check.sh: 2 tests failed'
+  const shown = stubRepo(on)
+  on('tool.call', () => ({ result: { stdout: output, stderr: '', interrupted: false } }))
+  await openPane($)
+
+  await $.tool.call({ tool: 'Bash', command: 'cat check.sh' })
+  expect(shown.toasts).toEqual([])
+  await $.tool.call({ tool: 'Bash', command: './check.sh' })
+  await $.tool.call({ tool: 'Bash', command: 'cd /repo && bash scripts/check.sh' })
+  expect(shown.toasts.length).toBe(2)
+  expect(shown.status).toBe('Phase 8 · check.sh ✗ · 1/3 tasks')
+
+  output = 'check.sh: ok (tests 35/40)'
+  await $.tool.call({ tool: 'Bash', command: './check.sh' })
+  expect(shown.toasts.length).toBe(2)
+  expect(shown.status).toBe('Phase 8 · check.sh ✓ · 1/3 tasks')
+})
+
+test('the status line shows git facts without a plan', async ($, on) => {
+  const shown = stubRepo(on, {})
+  await openPane($)
+
+  expect(shown.status).toBe('phase/8-catalogs · 2 changed')
+})
+
+test('the status line clears outside git', async ($, on) => {
+  const shown = stubRepo(on, {}, BOXED, false)
+  shown.status = 'old'
+  await openPane($)
+
+  expect(shown.status).toBeUndefined()
+})
+
+test('trend lines appear from two turns and keep the last 30', async ($, on) => {
+  let percent = 0
+  stubRepo(on, FILES, BOXED, true, () => usage(percent))
+  on('classic.Stop', () => ({}))
+  await openPane($)
+
+  percent = 0
+  await endTurn($)
+  expect(await texts($)).not.toContain('Trend')
+  percent = 100
+  await endTurn($)
+  expect(await texts($, 120)).toContain('▁█')
+  for (let turn = 0; turn < 35; turn++) await endTurn($)
+
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 120 } })
+  expect((await ui.find({ type: 'Text', text: /^Trend/ }))?.text).toBe(`Trend     ${'█'.repeat(30)} ctx`)
   await ui.unmount()
 })

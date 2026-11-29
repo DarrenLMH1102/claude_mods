@@ -36,6 +36,8 @@ export type SessionReading = {
   readAt: number
 }
 
+export type Reading = { contextPercent: number | null; costUsd: number | null }
+
 export type RunningCommand = { id: string; command: string; startedAt: number; isBackground: boolean }
 
 export type ThemeName = 'auto' | 'tokyo-night' | 'catppuccin' | 'pokemon' | 'stardew'
@@ -54,6 +56,8 @@ declare module 'claude-code' {
       session: Shaped<SessionReading | null>
       running: Shaped<RunningCommand[]>
       prefs: Shaped<Prefs>
+      alerted: Shaped<string[]>
+      history: Shaped<Reading[]>
     }
   }
 }

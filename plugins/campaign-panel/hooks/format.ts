@@ -1,5 +1,5 @@
 // Pure helpers: no `$`, so they can live outside the hooks module.
-import type { Criterion, PhaseTask } from '../types'
+import type { CheckRun, Criterion, PhaseTask, Snapshot } from '../types'
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
@@ -58,4 +58,47 @@ export function elapsed(startedAt: number, now: number) {
   return minutes >= 60
     ? `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')}`
     : `${minutes}:${String(seconds % 60).padStart(2, '0')}`
+}
+
+const ALERT_PERCENT = 80
+const BLOCKS = '▁▂▃▄▅▆▇█'
+
+export function sparkline(values: number[], max: number) {
+  return values
+    .map(value => BLOCKS.charAt(Math.round(Math.min(1, Math.max(0, value / (max || 1))) * (BLOCKS.length - 1))))
+    .join('')
+}
+
+export type Level = { key: string; percent: number; message: string }
+
+// Which levels to announce: each once as it passes the mark, again only after
+// falling back. A level with no reading keeps what it had.
+export function levelAlerts(levels: Level[], alerted: string[]) {
+  const isHigh = (level: Level) => level.percent > ALERT_PERCENT
+  const read = levels.map(level => level.key)
+
+  return {
+    messages: levels.filter(level => isHigh(level) && !alerted.includes(level.key)).map(level => level.message),
+    alerted: [...alerted.filter(key => !read.includes(key)), ...levels.filter(isHigh).map(level => level.key)],
+  }
+}
+
+// True when the command runs check.sh, not when it only names it (`cat check.sh`).
+export function isCheckCommand(command: string) {
+  return /(^|[;&|(]\s*)((ba|z)?sh\s+)?([\w.~-]*\/)*check\.sh(?![\w.])/m.test(command)
+}
+
+export function statusText(state: Snapshot | null, check: CheckRun | null) {
+  if (!state?.isRepo) return undefined
+  if (state.error) return 'campaign: refresh failed'
+  const checked = check ? `check.sh ${check.isOk ? '✓' : '✗'}` : ''
+  const parts = state.isCampaign
+    ? [
+        state.phase ? `Phase ${state.phase}` : 'Campaign',
+        checked,
+        `${state.tasks.filter(task => task.isDone).length}/${state.tasks.length} tasks`,
+      ]
+    : [state.branch, state.changedFiles > 0 ? `${state.changedFiles} changed` : 'clean', checked]
+
+  return parts.filter(Boolean).join(' · ')
 }

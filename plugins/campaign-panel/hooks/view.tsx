@@ -1,8 +1,8 @@
 // Draws both layouts from the data it is handed: no `$` and no state here.
 import type { ElementTable, RenderChildren } from 'claude-code'
 
-import type { CheckRun, Prefs, RunningCommand, SectionId, SessionReading, Snapshot } from '../types'
-import { bar, elapsed, resetText, shareTone, tokens } from './format'
+import type { CheckRun, Prefs, Reading, RunningCommand, SectionId, SessionReading, Snapshot } from '../types'
+import { bar, elapsed, resetText, shareTone, sparkline, tokens } from './format'
 import type { Theme, Tone } from './themes'
 
 const LIMIT_NAMES: Record<string, string> = { five_hour: '5-hour', seven_day: 'Weekly' }
@@ -14,6 +14,7 @@ export type ViewData = {
   check: CheckRun | null
   session: SessionReading | null
   commands: RunningCommand[]
+  readings: Reading[]
   prefs: Prefs
   theme: Theme
   columns: number
@@ -29,7 +30,7 @@ export function view(
   data: ViewData,
   actions: ViewActions,
 ) {
-  const { state, check, session, commands, prefs, theme, columns } = data
+  const { state, check, session, commands, readings, prefs, theme, columns } = data
   const { colors, names, marks } = theme
   const isCompact = prefs.layout === 'compact'
   const width = Math.max(24, columns)
@@ -105,11 +106,36 @@ export function view(
           ),
         )
 
+  // Trend lines, once there are two readings. Context follows the theme's
+  // direction on a 0-100 scale; cost is scaled to its highest reading.
+  const trendRows = () => {
+    const room = Math.max(8, width - 28)
+    const contexts = readings
+      .flatMap(one => (one.contextPercent === null ? [] : [one.contextPercent]))
+      .map(used => (theme.context.isRemaining ? 100 - used : used))
+      .slice(-room)
+    const costs = readings.flatMap(one => (one.costUsd === null ? [] : [one.costUsd])).slice(-room)
+
+    return [
+      { name: theme.context.short, values: contexts, max: 100 },
+      { name: theme.cost.label.toLowerCase(), values: costs, max: Math.max(...costs) },
+    ]
+      .filter(trend => trend.values.length >= 2)
+      .map((trend, index) =>
+        row(
+          label(index === 0 ? 'Trend' : ''),
+          <Text color={colors.info}>{sparkline(trend.values, trend.max)}</Text>,
+          <Text {...faint}>{` ${trend.name}`}</Text>,
+        ),
+      )
+  }
+
   const sessionBody = session ? (
     <Box flexDirection="column">
       {row(label('Model'), <Text bold>{session.model}</Text>)}
       {contextRow(session)}
       {usageRows(session)}
+      {trendRows()}
       {session.costUsd !== null &&
         row(label(theme.cost.label), `${theme.cost.prefix}$${session.costUsd.toFixed(2)}`, <Text {...faint}> this session</Text>)}
     </Box>
